@@ -1,0 +1,1166 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ASCII Santa Sleigh &amp; Reindeer Overlay Preview</title>
+
+  <!-- =========================================================================
+       PREVIEW-ONLY STYLES (REMOVE THIS <style> BLOCK WHEN MERGING)
+       ========================================================================= -->
+  <style>
+    /* PREVIEW ONLY - REMOVE WHEN MERGING */
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      background: radial-gradient(ellipse 75% 65% at 50% 55%, #091811 0%, #040907 78%);
+      overflow: hidden;
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    }
+
+    /* PREVIEW ONLY - REMOVE WHEN MERGING */
+    .santa-preview-safe-zone {
+      position: fixed;
+      left: 50%;
+      top: 57%;
+      transform: translate(-50%, -50%);
+      width: min(56vw, 460px);
+      height: min(60vh, 520px);
+      border: 1.5px dashed rgba(110, 231, 183, 0.24);
+      border-radius: 16px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      pointer-events: none;
+      z-index: 1;
+    }
+
+    /* PREVIEW ONLY - REMOVE WHEN MERGING */
+    .santa-preview-safe-label {
+      font-size: 11px;
+      letter-spacing: 0.16em;
+      text-transform: uppercase;
+      color: rgba(180, 218, 196, 0.34);
+    }
+
+    @media (max-width: 767px) {
+      .santa-preview-safe-zone {
+        top: 54%;
+        width: 78vw;
+        height: 52vh;
+      }
+    }
+  </style>
+
+  <!-- =========================================================================
+       MERGEABLE OVERLAY STYLES (COPY THIS <style> BLOCK WHEN MERGING)
+       ========================================================================= -->
+  <style id="santa-overlay-styles">
+    #santa-flight-overlay {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      pointer-events: none;
+      z-index: 50;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    #santa-ascii-canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+
+    /* Bark & Aged Parchment Scroll */
+    .santa-scroll-wrap {
+      position: fixed;
+      left: 24px;
+      bottom: 146px;
+      width: min(330px, 32vw);
+      z-index: 52;
+      pointer-events: none;
+      opacity: 0;
+      transform: translateY(10px);
+      transition: opacity 0.45s ease, transform 0.55s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .santa-scroll-wrap.is-visible {
+      opacity: 1;
+      transform: translateY(0);
+    }
+
+    .santa-scroll-wrap.is-open {
+      pointer-events: auto;
+    }
+
+    .santa-scroll-rod {
+      position: relative;
+      height: 14px;
+      margin: 0 -8px;
+      border-radius: 7px;
+      background:
+        repeating-linear-gradient(
+          90deg,
+          rgba(42, 20, 8, 0.32) 0px,
+          rgba(42, 20, 8, 0.32) 2px,
+          transparent 2px,
+          transparent 9px
+        ),
+        linear-gradient(180deg, #b87b48 0%, #7d4723 48%, #47240f 100%);
+      border: 1px solid rgba(255, 214, 150, 0.28);
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.6);
+      z-index: 2;
+    }
+
+    .santa-scroll-rod::before,
+    .santa-scroll-rod::after {
+      content: '';
+      position: absolute;
+      top: 2px;
+      width: 10px;
+      height: 8px;
+      border-radius: 4px;
+      background: linear-gradient(180deg, #ffd166 0%, #b57a1c 100%);
+      box-shadow: 0 0 6px rgba(255, 209, 102, 0.45);
+    }
+
+    .santa-scroll-rod::before {
+      left: -6px;
+    }
+
+    .santa-scroll-rod::after {
+      right: -6px;
+    }
+
+    .santa-scroll-paper {
+      position: relative;
+      overflow: hidden;
+      max-height: 0;
+      padding: 0 20px;
+      background:
+        repeating-linear-gradient(
+          0deg,
+          rgba(120, 78, 36, 0.045) 0px,
+          rgba(120, 78, 36, 0.045) 1px,
+          transparent 1px,
+          transparent 6px
+        ),
+        radial-gradient(ellipse at 50% 45%, #efe0be 0%, #dfc290 68%, #c49b62 100%);
+      border-left: 2px solid rgba(112, 68, 28, 0.55);
+      border-right: 2px solid rgba(112, 68, 28, 0.55);
+      box-shadow:
+        inset 0 12px 18px -8px rgba(68, 36, 12, 0.45),
+        inset 0 -12px 18px -8px rgba(68, 36, 12, 0.45),
+        inset 12px 0 20px -10px rgba(84, 46, 16, 0.35),
+        inset -12px 0 20px -10px rgba(84, 46, 16, 0.35),
+        0 14px 32px rgba(0, 0, 0, 0.55);
+      color: #361e0c;
+      transition:
+        max-height 1.05s cubic-bezier(0.22, 1, 0.36, 1),
+        padding 0.9s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .santa-scroll-wrap.is-open .santa-scroll-paper {
+      max-height: 280px;
+      padding: 16px 20px 18px;
+    }
+
+    .santa-scroll-content {
+      opacity: 0;
+      transition: opacity 0.55s ease 0.35s;
+      font-family: 'Georgia', 'Palatino Linotype', 'Book Antiqua', serif;
+    }
+
+    .santa-scroll-wrap.is-open .santa-scroll-content {
+      opacity: 1;
+    }
+
+    .santa-scroll-top-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 6px;
+    }
+
+    .santa-scroll-greeting {
+      font-size: 0.96rem;
+      font-weight: 700;
+      font-style: italic;
+      color: #5b2611;
+    }
+
+    .santa-scroll-actions {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+    }
+
+    .santa-scroll-btn {
+      appearance: none;
+      background: rgba(91, 38, 17, 0.1);
+      border: 1px solid rgba(91, 38, 17, 0.28);
+      color: #4f2310;
+      border-radius: 999px;
+      padding: 2px 8px;
+      font-size: 0.66rem;
+      font-family: 'Inter', -apple-system, sans-serif;
+      cursor: pointer;
+      transition: background-color 0.16s ease;
+    }
+
+    .santa-scroll-btn:hover {
+      background: rgba(91, 38, 17, 0.2);
+    }
+
+    .santa-scroll-btn:focus-visible {
+      outline: 2px solid #991b1b;
+      outline-offset: 2px;
+    }
+
+    .santa-scroll-body {
+      font-size: 0.85rem;
+      line-height: 1.5;
+      color: #3a200d;
+      margin: 0 0 10px;
+    }
+
+    .santa-scroll-footer {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .santa-scroll-signature {
+      font-size: 0.78rem;
+      font-style: italic;
+      color: #6b3617;
+    }
+
+    .santa-scroll-seal {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 24px;
+      height: 24px;
+      border-radius: 999px;
+      background: radial-gradient(circle at 35% 35%, #e11d48 0%, #881337 78%);
+      color: #fde68a;
+      font-size: 11px;
+      box-shadow: 0 2px 6px rgba(72, 12, 24, 0.55);
+      flex-shrink: 0;
+    }
+
+    @media (max-width: 767px) {
+      .santa-scroll-wrap {
+        left: 50%;
+        bottom: 94px;
+        width: min(86vw, 310px);
+        transform: translate(-50%, 10px);
+      }
+
+      .santa-scroll-wrap.is-visible {
+        transform: translate(-50%, 0);
+      }
+
+      .santa-scroll-wrap.is-open .santa-scroll-paper {
+        padding: 13px 16px 14px;
+      }
+
+      .santa-scroll-greeting {
+        font-size: 0.88rem;
+      }
+
+      .santa-scroll-body {
+        font-size: 0.78rem;
+        line-height: 1.44;
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .santa-scroll-wrap,
+      .santa-scroll-paper,
+      .santa-scroll-content {
+        transition-duration: 0.01ms !important;
+        transition-delay: 0ms !important;
+      }
+    }
+  </style>
+</head>
+<body>
+  <!-- PREVIEW ONLY - REMOVE WHEN MERGING -->
+  <div class="santa-preview-safe-zone" aria-hidden="true">
+    <span class="santa-preview-safe-label">Tree Safe Zone</span>
+  </div>
+
+  <!-- =========================================================================
+       MERGEABLE OVERLAY CONTAINER (COPY THIS HTML BLOCK WHEN MERGING)
+       ========================================================================= -->
+  <div id="santa-flight-overlay" aria-hidden="true">
+    <canvas id="santa-ascii-canvas"></canvas>
+
+    <aside class="santa-scroll-wrap" id="santa-scroll" aria-label="Holiday message scroll">
+      <div class="santa-scroll-rod"></div>
+      <div class="santa-scroll-paper">
+        <div class="santa-scroll-content">
+          <div class="santa-scroll-top-row">
+            <span class="santa-scroll-greeting" id="santa-scroll-greeting"></span>
+            <div class="santa-scroll-actions">
+              <button
+                type="button"
+                class="santa-scroll-btn"
+                id="santa-fly-again-btn"
+              >
+                Fly again
+              </button>
+            </div>
+          </div>
+          <p class="santa-scroll-body" id="santa-scroll-message"></p>
+          <div class="santa-scroll-footer">
+            <span class="santa-scroll-signature" id="santa-scroll-signature"></span>
+            <span class="santa-scroll-seal" aria-hidden="true">✦</span>
+          </div>
+        </div>
+      </div>
+      <div class="santa-scroll-rod"></div>
+    </aside>
+  </div>
+
+  <!-- =========================================================================
+       MERGEABLE OVERLAY SCRIPT (COPY THIS <script> BLOCK WHEN MERGING)
+       ========================================================================= -->
+  <script id="santa-overlay-script">
+    (() => {
+      /**
+       * Tunable configuration for the Canvas-to-ASCII Santa Sleigh & Scroll Overlay.
+       */
+      const SANTA_CONFIG = {
+        /** Upper-sky crossing duration in milliseconds (~13.5s) */
+        SPEED: 13500,
+        /** Desktop sky band (% of viewport height: start, end, upward arc) */
+        DESKTOP_TOP: { startPct: 12, endPct: 8, arcPct: 3.5 },
+        /** Mobile sky band (% of viewport height: compact top band) */
+        MOBILE_TOP: { startPct: 5, endPct: 4, arcPct: 1.5 },
+        /** Brief off-screen pause before landing pass (ms) */
+        PAUSE_BETWEEN_FLIGHTS: 1200,
+        /** Landing glide duration from upper sky to bottom edge (ms) */
+        LANDING_DURATION: 5200,
+        /** How long the bark/parchment scroll stays unrolled at the bottom (ms) */
+        SCROLL_HOLD_MS: 12000,
+        /** Sparkle stardust trail density (0 = off, 1 = normal, 2 = dense) */
+        SPARKLE_DENSITY: 1.0,
+        /** Mobile breakpoint (px) */
+        MOBILE_BREAKPOINT: 768,
+        /** Message inside the bark/old-paper scroll */
+        SCROLL_GREETING: 'Dearest One,',
+        SCROLL_MESSAGE:
+          'Even across the quiet winter miles, you are the brightest star in my sky. May warmth, peace, and wonder wrap around you tonight and always.',
+        SCROLL_SIGNATURE: '— Under the Christmas stars',
+      };
+
+      const overlay = document.getElementById('santa-flight-overlay');
+      const visibleCanvas = document.getElementById('santa-ascii-canvas');
+      const scrollEl = document.getElementById('santa-scroll');
+      const greetingEl = document.getElementById('santa-scroll-greeting');
+      const messageEl = document.getElementById('santa-scroll-message');
+      const signatureEl = document.getElementById('santa-scroll-signature');
+      const flyAgainBtn = document.getElementById('santa-fly-again-btn');
+
+      if (!overlay || !visibleCanvas || !scrollEl) return;
+
+      if (greetingEl) greetingEl.textContent = SANTA_CONFIG.SCROLL_GREETING;
+      if (messageEl) messageEl.textContent = SANTA_CONFIG.SCROLL_MESSAGE;
+      if (signatureEl) signatureEl.textContent = SANTA_CONFIG.SCROLL_SIGNATURE;
+
+      const vCtx = visibleCanvas.getContext('2d', { alpha: true });
+      if (!vCtx) return;
+
+      const reducedMotionQuery =
+        typeof window.matchMedia === 'function'
+          ? window.matchMedia('(prefers-reduced-motion: reduce)')
+          : null;
+
+      const ASCII_RAMP =
+        ' .\'`^",:;Il!i><~+_-?][}{1)(|/tfjrxnuvczXYUJCLQ0OZmwqpdbkhao*#MW&8%B@$';
+      const RAMP_LEN = ASCII_RAMP.length;
+
+      const RIG_COLS = 180;
+      const RIG_ROWS = 36;
+      const OFF_W = RIG_COLS * 2;
+      const OFF_H = RIG_ROWS * 2;
+
+      const offCanvas = document.createElement('canvas');
+      offCanvas.width = OFF_W;
+      offCanvas.height = OFF_H;
+      const offCtx = offCanvas.getContext('2d', { willReadFrequently: true });
+      if (!offCtx) return;
+
+      function easeOutCubic(t) {
+        const u = 1 - Math.max(0, Math.min(1, t));
+        return 1 - u * u * u;
+      }
+
+      function easeInOutCubic(t) {
+        const x = Math.max(0, Math.min(1, t));
+        return x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
+      }
+
+      /**
+       * Draws a single articulated, shaded reindeer (motionAmp 1 = galloping, 0 = landed).
+       */
+      function drawReindeer(ctx, cx, cy, phase, isLead, motionAmp) {
+        ctx.save();
+        const lift = Math.sin(phase) * 2.1 * motionAmp;
+        const pitch = Math.cos(phase) * 0.065 * motionAmp;
+        ctx.translate(cx, cy + lift);
+        ctx.rotate(pitch);
+
+        const strideF = Math.sin(phase) * motionAmp;
+        const strideB = Math.sin(phase + Math.PI * 0.85) * motionAmp;
+
+        const drawLeg = (hipX, hipY, angle1, angle2, shade) => {
+          const len1 = 7.5;
+          const len2 = 6.8;
+          const kx = hipX + Math.sin(angle1) * len1;
+          const ky = hipY + Math.cos(angle1) * len1;
+          const fx = kx + Math.sin(angle1 + angle2) * len2;
+          const fy = ky + Math.cos(angle1 + angle2) * len2;
+
+          ctx.strokeStyle = shade;
+          ctx.lineCap = 'round';
+          ctx.lineJoin = 'round';
+          ctx.lineWidth = 2.6;
+          ctx.beginPath();
+          ctx.moveTo(hipX, hipY);
+          ctx.lineTo(kx, ky);
+          ctx.stroke();
+
+          ctx.lineWidth = 1.9;
+          ctx.beginPath();
+          ctx.moveTo(kx, ky);
+          ctx.lineTo(fx, fy);
+          ctx.stroke();
+
+          ctx.fillStyle = '#3b2313';
+          ctx.beginPath();
+          ctx.arc(fx, fy, 1.3, 0, Math.PI * 2);
+          ctx.fill();
+        };
+
+        drawLeg(-10, 2, -0.35 + strideB * 0.65, 0.42 - strideB * 0.35, '#6e3d1e');
+        drawLeg(10, 1.5, 0.32 + strideF * 0.72, -0.38 - Math.max(0, strideF) * 0.45, '#6e3d1e');
+
+        ctx.fillStyle = '#e8d2b5';
+        ctx.beginPath();
+        ctx.ellipse(-15.5, -3.5, 3.2, 1.7, -0.45, 0, Math.PI * 2);
+        ctx.fill();
+
+        const bodyGrad = ctx.createLinearGradient(0, -8, 0, 6);
+        bodyGrad.addColorStop(0, '#e09b58');
+        bodyGrad.addColorStop(0.55, '#a8602c');
+        bodyGrad.addColorStop(1, '#5e3114');
+        ctx.fillStyle = bodyGrad;
+        ctx.beginPath();
+        ctx.moveTo(-14, -2);
+        ctx.bezierCurveTo(-15, -7, -6, -7.5, 2, -6);
+        ctx.bezierCurveTo(8, -5.5, 13, -7, 15, -2.5);
+        ctx.bezierCurveTo(15.5, 2.5, 10, 5.2, 2, 4.8);
+        ctx.bezierCurveTo(-6, 4.8, -13.5, 3.5, -14, -2);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.fillStyle = '#edd7b9';
+        ctx.beginPath();
+        ctx.ellipse(2, 3.8, 8.5, 1.5, 0, 0, Math.PI);
+        ctx.fill();
+
+        const neckGrad = ctx.createLinearGradient(9, -18, 17, 2);
+        neckGrad.addColorStop(0, '#e6a564');
+        neckGrad.addColorStop(1, '#9c5627');
+        ctx.fillStyle = neckGrad;
+        ctx.beginPath();
+        ctx.moveTo(8, -3);
+        ctx.bezierCurveTo(11, -10, 14, -15, 17.5, -18);
+        ctx.lineTo(22.5, -16);
+        ctx.bezierCurveTo(19, -9, 16, -2, 14, 3);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.strokeStyle = '#ffd166';
+        ctx.lineWidth = 2.0;
+        ctx.beginPath();
+        ctx.moveTo(11.5, -6.5);
+        ctx.quadraticCurveTo(14.5, -2, 13.5, 3);
+        ctx.stroke();
+
+        ctx.fillStyle = '#fff0a6';
+        ctx.beginPath();
+        ctx.arc(14.2, 2.6, 1.7, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = '#c4783e';
+        ctx.beginPath();
+        ctx.moveTo(16.5, -18.5);
+        ctx.quadraticCurveTo(22, -21, 28.5, -17.5);
+        ctx.quadraticCurveTo(29.5, -15, 26.5, -14);
+        ctx.lineTo(18.5, -14);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.fillStyle = '#b36630';
+        ctx.beginPath();
+        ctx.moveTo(17.5, -19.5);
+        ctx.lineTo(14.5, -23.5);
+        ctx.lineTo(19.5, -20.5);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.fillStyle = '#fff8eb';
+        ctx.beginPath();
+        ctx.arc(22.8, -17.8, 0.95, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.strokeStyle = '#ecd0a3';
+        ctx.lineWidth = 1.45;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(19, -20);
+        ctx.quadraticCurveTo(16, -27.5, 11.5, -31);
+        ctx.moveTo(16.5, -24.5);
+        ctx.lineTo(19.5, -28.5);
+        ctx.moveTo(14.2, -27.8);
+        ctx.lineTo(16.2, -31.8);
+        ctx.moveTo(20.5, -20.2);
+        ctx.quadraticCurveTo(19, -26, 22, -30.5);
+        ctx.stroke();
+
+        drawLeg(-9.5, 2.5, -0.25 + strideB * 0.7, 0.32 - strideB * 0.35, '#c97f45');
+        drawLeg(11.5, 2.0, 0.38 + strideF * 0.78, -0.4 - Math.max(0, strideF) * 0.48, '#c97f45');
+
+        if (isLead) {
+          const noseGlow = ctx.createRadialGradient(28.8, -16.5, 0.5, 28.8, -16.5, 6.2);
+          noseGlow.addColorStop(0, '#ffffff');
+          noseGlow.addColorStop(0.28, '#ff243d');
+          noseGlow.addColorStop(0.65, 'rgba(255, 36, 61, 0.55)');
+          noseGlow.addColorStop(1, 'rgba(255, 36, 61, 0)');
+          ctx.fillStyle = noseGlow;
+          ctx.beginPath();
+          ctx.arc(28.8, -16.5, 6.2, 0, Math.PI * 2);
+          ctx.fill();
+        } else {
+          ctx.fillStyle = '#3a2012';
+          ctx.beginPath();
+          ctx.arc(28.4, -16.4, 1.3, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        ctx.restore();
+      }
+
+      /**
+       * Draws the ornate Victorian sleigh, gift sack, Santa, reins, and 3 reindeer.
+       */
+      function drawSleighScene(ctx, timeSec, goingRight, motionAmp) {
+        ctx.clearRect(0, 0, OFF_W, OFF_H);
+        ctx.save();
+
+        if (!goingRight) {
+          ctx.translate(OFF_W, 0);
+          ctx.scale(-1, 1);
+        }
+
+        const sleighBob = Math.sin(timeSec * 3.8) * 1.4 * motionAmp;
+        ctx.save();
+        ctx.translate(0, sleighBob);
+
+        // 1. Gift Sack
+        const sackGrad = ctx.createRadialGradient(34, 30, 3, 36, 32, 22);
+        sackGrad.addColorStop(0, '#d99a5b');
+        sackGrad.addColorStop(0.6, '#9c6234');
+        sackGrad.addColorStop(1, '#5c361a');
+        ctx.fillStyle = sackGrad;
+        ctx.beginPath();
+        ctx.moveTo(22, 46);
+        ctx.bezierCurveTo(15, 32, 18, 17, 31, 15);
+        ctx.bezierCurveTo(44, 14, 52, 22, 54, 44);
+        ctx.closePath();
+        ctx.fill();
+
+        const gifts = [
+          { x: 25, y: 10, w: 9, h: 9, c: '#34d399', r: '#ffd166', rot: -0.22 },
+          { x: 35, y: 8, w: 10, h: 10, c: '#38bdf8', r: '#ffffff', rot: 0.14 },
+          { x: 43, y: 12, w: 8, h: 8, c: '#f43f5e', r: '#ffd166', rot: 0.28 },
+        ];
+        for (let g = 0; g < gifts.length; g++) {
+          const gf = gifts[g];
+          ctx.save();
+          ctx.translate(gf.x, gf.y);
+          ctx.rotate(gf.rot);
+          ctx.fillStyle = gf.c;
+          ctx.fillRect(-gf.w / 2, -gf.h / 2, gf.w, gf.h);
+          ctx.fillStyle = gf.r;
+          ctx.fillRect(-1, -gf.h / 2, 2, gf.h);
+          ctx.fillRect(-gf.w / 2, -1, gf.w, 2);
+          ctx.restore();
+        }
+
+        // 2. Santa Claus
+        const coatGrad = ctx.createLinearGradient(52, 20, 74, 44);
+        coatGrad.addColorStop(0, '#ff4d63');
+        coatGrad.addColorStop(0.55, '#d61c33');
+        coatGrad.addColorStop(1, '#7a0c1b');
+        ctx.fillStyle = coatGrad;
+        ctx.beginPath();
+        ctx.moveTo(50, 44);
+        ctx.bezierCurveTo(48, 28, 54, 21, 65, 22);
+        ctx.bezierCurveTo(73, 23, 76, 33, 73, 45);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.fillStyle = '#ffd2b3';
+        ctx.beginPath();
+        ctx.arc(64, 17, 6.2, 0, Math.PI * 2);
+        ctx.fill();
+
+        const beardGrad = ctx.createLinearGradient(56, 17, 74, 30);
+        beardGrad.addColorStop(0, '#ffffff');
+        beardGrad.addColorStop(1, '#cbd5e1');
+        ctx.fillStyle = beardGrad;
+        ctx.beginPath();
+        ctx.moveTo(64, 17.5);
+        ctx.bezierCurveTo(71, 18, 74, 23, 68, 29);
+        ctx.bezierCurveTo(62, 32, 54, 29, 55, 22);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.fillStyle = '#ff2a42';
+        ctx.beginPath();
+        ctx.moveTo(57.5, 13);
+        ctx.bezierCurveTo(58, 3.5, 49, 2.5, 43.5, 9);
+        ctx.quadraticCurveTo(52, 11, 68, 13);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 3.2;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(57, 13.2);
+        ctx.lineTo(68.2, 13.2);
+        ctx.stroke();
+
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.arc(42.5, 9.2, 2.9, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.strokeStyle = '#e6243b';
+        ctx.lineWidth = 4.2;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(66, 26);
+        ctx.quadraticCurveTo(76, 28, 86, 26);
+        ctx.stroke();
+
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 3.6;
+        ctx.beginPath();
+        ctx.moveTo(84, 26);
+        ctx.lineTo(86.5, 26);
+        ctx.stroke();
+
+        // 3. Victorian Sleigh
+        const sleighGrad = ctx.createLinearGradient(16, 28, 106, 56);
+        sleighGrad.addColorStop(0, '#ff3d54');
+        sleighGrad.addColorStop(0.5, '#b8142a');
+        sleighGrad.addColorStop(1, '#630815');
+        ctx.fillStyle = sleighGrad;
+        ctx.beginPath();
+        ctx.moveTo(14, 32);
+        ctx.bezierCurveTo(22, 34, 28, 39, 44, 39);
+        ctx.bezierCurveTo(64, 39, 76, 33, 94, 32);
+        ctx.bezierCurveTo(106, 31, 114, 36, 108, 46);
+        ctx.bezierCurveTo(102, 55, 86, 57, 46, 57);
+        ctx.bezierCurveTo(24, 57, 12, 49, 14, 32);
+        ctx.closePath();
+        ctx.fill();
+
+        const goldGrad = ctx.createLinearGradient(14, 32, 110, 64);
+        goldGrad.addColorStop(0, '#fff3b0');
+        goldGrad.addColorStop(0.5, '#ffd166');
+        goldGrad.addColorStop(1, '#b87a14');
+        ctx.strokeStyle = goldGrad;
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        ctx.moveTo(14, 32);
+        ctx.bezierCurveTo(22, 34, 28, 39, 44, 39);
+        ctx.bezierCurveTo(64, 39, 76, 33, 94, 32);
+        ctx.bezierCurveTo(106, 31, 114, 36, 108, 46);
+        ctx.stroke();
+
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.moveTo(32, 48);
+        ctx.bezierCurveTo(48, 42, 66, 53, 86, 46);
+        ctx.stroke();
+
+        ctx.strokeStyle = goldGrad;
+        ctx.lineWidth = 2.6;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(36, 56);
+        ctx.lineTo(32, 64);
+        ctx.moveTo(86, 56);
+        ctx.lineTo(90, 64);
+        ctx.moveTo(14, 60);
+        ctx.quadraticCurveTo(18, 65, 30, 65);
+        ctx.lineTo(98, 65);
+        ctx.bezierCurveTo(112, 65, 118, 56, 111, 51);
+        ctx.stroke();
+
+        ctx.restore();
+
+        // 4. Reins
+        const leadPhase = timeSec * 7.8;
+        const midPhase = leadPhase - 1.1;
+        const rearPhase = leadPhase - 2.2;
+
+        const r1Lift = Math.sin(rearPhase) * 2.1 * motionAmp;
+        const r2Lift = Math.sin(midPhase) * 2.1 * motionAmp;
+        const r3Lift = Math.sin(leadPhase) * 2.1 * motionAmp;
+
+        ctx.strokeStyle = 'rgba(255, 214, 112, 0.88)';
+        ctx.lineWidth = 1.25;
+        ctx.beginPath();
+        ctx.moveTo(86, 26 + sleighBob);
+        ctx.quadraticCurveTo(132, 44, 178, 39 + r1Lift);
+        ctx.quadraticCurveTo(212, 43, 246, 39 + r2Lift);
+        ctx.quadraticCurveTo(282, 43, 315, 39 + r3Lift);
+        ctx.stroke();
+
+        // 5. Three Reindeer
+        drawReindeer(ctx, 166, 42, rearPhase, false, motionAmp);
+        drawReindeer(ctx, 236, 42, midPhase, false, motionAmp);
+        drawReindeer(ctx, 306, 42, leadPhase, true, motionAmp);
+
+        ctx.restore();
+      }
+
+      const SPARKLE_GLYPHS = ['✦', '*', '·', '.'];
+      const SPARKLE_COLORS = [
+        'rgba(255, 224, 128, ',
+        'rgba(255, 248, 205, ',
+        'rgba(125, 211, 252, ',
+        'rgba(110, 231, 183, ',
+      ];
+      const MAX_SPARKLES = 48;
+      const sparkles = [];
+      for (let i = 0; i < MAX_SPARKLES; i++) {
+        sparkles.push({
+          active: false,
+          x: 0,
+          y: 0,
+          vx: 0,
+          vy: 0,
+          age: 0,
+          life: 1,
+          glyph: '*',
+          colorPrefix: SPARKLE_COLORS[0],
+        });
+      }
+
+      function spawnSparkle(x, y, dirSign) {
+        for (let i = 0; i < sparkles.length; i++) {
+          const p = sparkles[i];
+          if (!p.active) {
+            p.active = true;
+            p.x = x;
+            p.y = y;
+            p.vx = -dirSign * (20 + Math.random() * 38);
+            p.vy = 5 + (Math.random() - 0.35) * 18;
+            p.age = 0;
+            p.life = 0.7 + Math.random() * 0.65;
+            p.glyph =
+              SPARKLE_GLYPHS[Math.floor(Math.random() * SPARKLE_GLYPHS.length)];
+            p.colorPrefix =
+              SPARKLE_COLORS[Math.floor(Math.random() * SPARKLE_COLORS.length)];
+            return;
+          }
+        }
+      }
+
+      function updateAndDrawSparkles(dtSec, fontSize) {
+        vCtx.font = `700 ${Math.max(8, fontSize * 2.3).toFixed(1)}px 'JetBrains Mono', 'Fira Code', Consolas, monospace`;
+        vCtx.textAlign = 'center';
+        vCtx.textBaseline = 'middle';
+
+        for (let i = 0; i < sparkles.length; i++) {
+          const p = sparkles[i];
+          if (!p.active) continue;
+          p.age += dtSec;
+          if (p.age >= p.life) {
+            p.active = false;
+            continue;
+          }
+          p.x += p.vx * dtSec;
+          p.y += p.vy * dtSec;
+          const t = p.age / p.life;
+          const alpha = ((1 - t) * (1 - t) * 0.96).toFixed(3);
+          vCtx.fillStyle = `${p.colorPrefix}${alpha})`;
+          vCtx.fillText(p.glyph, p.x, p.y);
+        }
+      }
+
+      /**
+       * Stage state machine:
+       *  - 'sky-flight': original upper-sky flight (Left -> Right)
+       *  - 'pause-before-land': brief offscreen pause before descending
+       *  - 'landing': sweeping descent from upper-right sky onto bottom-left edge
+       *  - 'landed-scroll': sleigh rests at bottom-left edge & parchment scroll opens
+       */
+      let stage = 'sky-flight';
+      let stageElapsedMs = 0;
+      let totalTimeSec = 0;
+      let sparkleAccum = 0;
+      let lastTime = performance.now();
+
+      function setScrollState(visible, open) {
+        scrollEl.classList.toggle('is-visible', visible);
+        scrollEl.classList.toggle('is-open', open);
+      }
+
+      if (flyAgainBtn) {
+        flyAgainBtn.addEventListener('click', () => {
+          setScrollState(false, false);
+          stage = 'sky-flight';
+          stageElapsedMs = 0;
+        });
+      }
+
+      function syncCanvasSize() {
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        const w = window.innerWidth;
+        const h = window.innerHeight;
+        const targetW = Math.floor(w * dpr);
+        const targetH = Math.floor(h * dpr);
+        if (visibleCanvas.width !== targetW || visibleCanvas.height !== targetH) {
+          visibleCanvas.width = targetW;
+          visibleCanvas.height = targetH;
+        }
+        vCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        return { w, h };
+      }
+
+      function tick(now) {
+        const dtMs = Math.min(50, Math.max(0, now - lastTime));
+        lastTime = now;
+        const dtSec = dtMs / 1000;
+
+        if (document.visibilityState === 'hidden') {
+          requestAnimationFrame(tick);
+          return;
+        }
+
+        const { w: vw, h: vh } = syncCanvasSize();
+        const isMobile = vw < SANTA_CONFIG.MOBILE_BREAKPOINT;
+        const isReduced = Boolean(reducedMotionQuery && reducedMotionQuery.matches);
+
+        const baseFontSize = isMobile ? 3.2 : vw >= 1150 ? 4.8 : 4.2;
+
+        vCtx.clearRect(0, 0, vw, vh);
+
+        if (isReduced) {
+          // Reduced motion: sleigh parked cleanly at bottom-left with open scroll
+          const fontSize = baseFontSize * (isMobile ? 0.85 : 0.84);
+          const cellW = fontSize * 0.58;
+          const cellH = fontSize * 0.92;
+          const rigH = RIG_ROWS * cellH;
+          const landedX = isMobile ? 8 : 20;
+          const landedY = vh - rigH - (isMobile ? 8 : 14);
+          drawSleighScene(offCtx, 0.25, true, 0);
+          renderAsciiFromOffscreen(landedX, landedY, cellW, cellH, fontSize, true);
+          setScrollState(true, true);
+          requestAnimationFrame(tick);
+          return;
+        }
+
+        totalTimeSec += dtSec;
+        stageElapsedMs += dtMs;
+
+        if (stage === 'sky-flight') {
+          setScrollState(false, false);
+          const t = Math.min(1, stageElapsedMs / SANTA_CONFIG.SPEED);
+          const fontSize = baseFontSize;
+          const cellW = fontSize * 0.58;
+          const cellH = fontSize * 0.92;
+          const rigW = RIG_COLS * cellW;
+          const rigH = RIG_ROWS * cellH;
+
+          drawSleighScene(offCtx, totalTimeSec, true, 1);
+
+          const margin = 36;
+          const startX = -rigW - margin;
+          const endX = vw + margin;
+          const rigX = startX + (endX - startX) * t;
+
+          const band = isMobile ? SANTA_CONFIG.MOBILE_TOP : SANTA_CONFIG.DESKTOP_TOP;
+          const basePct = band.startPct + (band.endPct - band.startPct) * t;
+          const arcOffset = -Math.sin(t * Math.PI) * (vh * (band.arcPct / 100));
+          const bobY = Math.sin(totalTimeSec * 3.6) * (isMobile ? 2.5 : 5.5);
+          const rigY = (vh * basePct) / 100 + arcOffset + bobY;
+
+          if (SANTA_CONFIG.SPARKLE_DENSITY > 0) {
+            sparkleAccum += dtSec * (isMobile ? 16 : 24) * SANTA_CONFIG.SPARKLE_DENSITY;
+            while (sparkleAccum >= 1) {
+              sparkleAccum -= 1;
+              spawnSparkle(
+                rigX + rigW * 0.14 + (Math.random() - 0.5) * 16,
+                rigY + rigH * (0.55 + Math.random() * 0.35),
+                1
+              );
+            }
+          }
+          updateAndDrawSparkles(dtSec, fontSize);
+          renderAsciiFromOffscreen(rigX, rigY, cellW, cellH, fontSize, true);
+
+          if (t >= 1) {
+            stage = 'pause-before-land';
+            stageElapsedMs = 0;
+          }
+        } else if (stage === 'pause-before-land') {
+          updateAndDrawSparkles(dtSec, baseFontSize);
+          if (stageElapsedMs >= SANTA_CONFIG.PAUSE_BETWEEN_FLIGHTS) {
+            stage = 'landing';
+            stageElapsedMs = 0;
+          }
+        } else if (stage === 'landing') {
+          setScrollState(false, false);
+          const rawT = Math.min(1, stageElapsedMs / SANTA_CONFIG.LANDING_DURATION);
+          const t = easeInOutCubic(rawT);
+
+          // Scale gently down slightly as it lands on the bottom-left edge
+          const landScale = isMobile ? 0.82 : 0.84;
+          const scale = 1 - (1 - landScale) * t;
+          const fontSize = baseFontSize * scale;
+          const cellW = fontSize * 0.58;
+          const cellH = fontSize * 0.92;
+          const rigW = RIG_COLS * cellW;
+          const rigH = RIG_ROWS * cellH;
+
+          // Galloping eases smoothly to standing pose in final 25% of landing
+          const motionAmp =
+            rawT < 0.72 ? 1.0 : Math.max(0, 1 - (rawT - 0.72) / 0.28);
+
+          drawSleighScene(offCtx, totalTimeSec, false, motionAmp);
+
+          const startX = vw + 24;
+          const endX = isMobile ? 8 : 22;
+          const startY = vh * (isMobile ? 0.08 : 0.14);
+          const endY = vh - rigH - (isMobile ? 8 : 14);
+
+          const rigX = startX + (endX - startX) * t;
+          const glideArc = Math.sin(rawT * Math.PI) * (vh * 0.04);
+          const rigY = startY + (endY - startY) * easeOutCubic(rawT) - glideArc;
+
+          if (SANTA_CONFIG.SPARKLE_DENSITY > 0 && motionAmp > 0.2) {
+            sparkleAccum += dtSec * (isMobile ? 12 : 18) * SANTA_CONFIG.SPARKLE_DENSITY * motionAmp;
+            while (sparkleAccum >= 1) {
+              sparkleAccum -= 1;
+              spawnSparkle(
+                rigX + rigW * 0.86 + (Math.random() - 0.5) * 14,
+                rigY + rigH * (0.55 + Math.random() * 0.35),
+                -1
+              );
+            }
+          }
+          updateAndDrawSparkles(dtSec, fontSize);
+          renderAsciiFromOffscreen(rigX, rigY, cellW, cellH, fontSize, false);
+
+          if (rawT >= 1) {
+            stage = 'landed-scroll';
+            stageElapsedMs = 0;
+          }
+        } else if (stage === 'landed-scroll') {
+          const landScale = isMobile ? 0.82 : 0.84;
+          const fontSize = baseFontSize * landScale;
+          const cellW = fontSize * 0.58;
+          const cellH = fontSize * 0.92;
+          const rigH = RIG_ROWS * cellH;
+
+          const landedX = isMobile ? 8 : 22;
+          const landedY = vh - rigH - (isMobile ? 8 : 14);
+
+          drawSleighScene(offCtx, totalTimeSec, false, 0);
+          updateAndDrawSparkles(dtSec, fontSize);
+          renderAsciiFromOffscreen(landedX, landedY, cellW, cellH, fontSize, false);
+
+          // Unroll scroll cleanly right after landing, then roll closed at end of hold
+          const openStart = 220;
+          const closeStart = openStart + SANTA_CONFIG.SCROLL_HOLD_MS;
+          const cycleEnd = closeStart + 950;
+
+          if (stageElapsedMs >= closeStart) {
+            setScrollState(true, false);
+          } else if (stageElapsedMs >= openStart) {
+            setScrollState(true, true);
+          } else {
+            setScrollState(true, false);
+          }
+
+          if (stageElapsedMs >= cycleEnd) {
+            setScrollState(false, false);
+            stage = 'sky-flight';
+            stageElapsedMs = 0;
+          }
+        }
+
+        requestAnimationFrame(tick);
+      }
+
+      function renderAsciiFromOffscreen(rigX, rigY, cellW, cellH, fontSize, goingRight) {
+        const rigW = RIG_COLS * cellW;
+        const rigH = RIG_ROWS * cellH;
+
+        const noseNormX = goingRight ? 335 / OFF_W : 1 - 335 / OFF_W;
+        const noseX = rigX + noseNormX * rigW;
+        const noseY = rigY + (26 / OFF_H) * rigH;
+        const noseAura = vCtx.createRadialGradient(
+          noseX,
+          noseY,
+          1,
+          noseX,
+          noseY,
+          fontSize * 5.2
+        );
+        noseAura.addColorStop(0, 'rgba(255, 42, 66, 0.38)');
+        noseAura.addColorStop(0.5, 'rgba(255, 42, 66, 0.12)');
+        noseAura.addColorStop(1, 'rgba(255, 42, 66, 0)');
+        vCtx.fillStyle = noseAura;
+        vCtx.beginPath();
+        vCtx.arc(noseX, noseY, fontSize * 5.4, 0, Math.PI * 2);
+        vCtx.fill();
+
+        const sleighNormX = goingRight ? 64 / OFF_W : 1 - 64 / OFF_W;
+        const sleighAuraX = rigX + sleighNormX * rigW;
+        const sleighAuraY = rigY + (40 / OFF_H) * rigH;
+        const sleighAuraR = rigW * 0.24;
+        const sleighAura = vCtx.createRadialGradient(
+          sleighAuraX,
+          sleighAuraY,
+          2,
+          sleighAuraX,
+          sleighAuraY,
+          sleighAuraR
+        );
+        sleighAura.addColorStop(0, 'rgba(255, 209, 102, 0.14)');
+        sleighAura.addColorStop(0.55, 'rgba(255, 190, 80, 0.05)');
+        sleighAura.addColorStop(1, 'rgba(255, 209, 102, 0)');
+        vCtx.fillStyle = sleighAura;
+        vCtx.beginPath();
+        vCtx.arc(sleighAuraX, sleighAuraY, sleighAuraR, 0, Math.PI * 2);
+        vCtx.fill();
+
+        const imgData = offCtx.getImageData(0, 0, OFF_W, OFF_H).data;
+
+        vCtx.font = `700 ${fontSize}px 'JetBrains Mono', 'Fira Code', 'Cascadia Mono', 'Consolas', monospace`;
+        vCtx.textAlign = 'center';
+        vCtx.textBaseline = 'middle';
+
+        let lastColor = '';
+
+        for (let row = 0; row < RIG_ROWS; row++) {
+          const py = rigY + (row + 0.5) * cellH;
+          const oy0 = row * 2;
+          const oy1 = oy0 + 1;
+
+          for (let col = 0; col < RIG_COLS; col++) {
+            const ox0 = col * 2;
+            const ox1 = ox0 + 1;
+
+            const i00 = (oy0 * OFF_W + ox0) * 4;
+            const i01 = (oy0 * OFF_W + ox1) * 4;
+            const i10 = (oy1 * OFF_W + ox0) * 4;
+            const i11 = (oy1 * OFF_W + ox1) * 4;
+
+            const aSum =
+              imgData[i00 + 3] +
+              imgData[i01 + 3] +
+              imgData[i10 + 3] +
+              imgData[i11 + 3];
+            if (aSum < 96) continue;
+
+            const r =
+              (imgData[i00] + imgData[i01] + imgData[i10] + imgData[i11]) >> 2;
+            const g =
+              (imgData[i00 + 1] +
+                imgData[i01 + 1] +
+                imgData[i10 + 1] +
+                imgData[i11 + 1]) >>
+              2;
+            const b =
+              (imgData[i00 + 2] +
+                imgData[i01 + 2] +
+                imgData[i10 + 2] +
+                imgData[i11 + 2]) >>
+              2;
+
+            const alpha = Math.min(1, aSum / 1020);
+            const lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+            const density = Math.min(1, lum * 0.85 + alpha * 0.25);
+            const rampIdx = Math.max(
+              1,
+              Math.min(RAMP_LEN - 1, Math.floor(density * (RAMP_LEN - 1)))
+            );
+
+            const boost = lum > 0.72 ? 1.15 : 1.06;
+            const cr = Math.min(255, (r * boost) | 0);
+            const cg = Math.min(255, (g * boost) | 0);
+            const cb = Math.min(255, (b * boost) | 0);
+
+            const colorStr =
+              alpha > 0.92
+                ? `rgb(${cr},${cg},${cb})`
+                : `rgba(${cr},${cg},${cb},${alpha.toFixed(2)})`;
+
+            if (colorStr !== lastColor) {
+              vCtx.fillStyle = colorStr;
+              lastColor = colorStr;
+            }
+
+            vCtx.fillText(
+              ASCII_RAMP[rampIdx],
+              rigX + (col + 0.5) * cellW,
+              py
+            );
+          }
+        }
+      }
+
+      requestAnimationFrame(tick);
+      overlay.dataset.santaOverlayReady = 'true';
+    })();
+  </script>
+
+  <!-- =========================================================================
+       HOW TO MERGE INTO YOUR MAIN ASCII TREE PROJECT (3 STEPS)
+       =========================================================================
+       1. STYLE: Copy the <style id="santa-overlay-styles">...</style> block into
+          your main index.html <head> (or src/styles.css). Omit the preview-only
+          <style> block above it.
+       2. HTML: Copy <div id="santa-flight-overlay" aria-hidden="true">...</div>
+          just before </body> (or inside your root app container). Omit the
+          preview "Tree Safe Zone" div.
+       3. SCRIPT: Copy the <script id="santa-overlay-script">...</script> block
+          after the overlay div (or run its IIFE inside a React useEffect).
+          All classes/IDs use the "santa-" prefix and the overlay stays at
+          z-index: 50 with pointer-events: none (only the open scroll is
+          interactive) so it never conflicts with your 3D ASCII tree.
+       ========================================================================= -->
+</body>
+</html>

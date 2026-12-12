@@ -1,0 +1,659 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>3D Rotating ASCII Christmas Tree</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      background-color: #050607;
+      overflow: hidden;
+      user-select: none;
+      -webkit-user-select: none;
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    }
+
+    #asciiCanvas {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      display: block;
+      cursor: grab;
+      touch-action: none;
+    }
+
+    #asciiCanvas:active {
+      cursor: grabbing;
+    }
+
+    .subtle-hint {
+      position: fixed;
+      bottom: 14px;
+      right: 18px;
+      z-index: 10;
+      font-family: 'JetBrains Mono', 'Fira Code', Consolas, monospace;
+      font-size: 11px;
+      letter-spacing: 0.04em;
+      color: rgba(210, 225, 215, 0.28);
+      pointer-events: none;
+      transition: opacity 0.3s ease;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="asciiCanvas" aria-label="3D Rotating ASCII Christmas Tree"></canvas>
+  <div class="subtle-hint" id="hintText">Drag to rotate • Space to pause</div>
+
+  <script>
+    /**
+     * =========================================================================
+     * HYPER-DETAILED 3D-ROTATING ASCII CHRISTMAS TREE
+     * - Fuller, tall vertical spruce silhouette (~1.95:1 height-to-width)
+     * - 12 overlapping, drooping, scalloped pine bough tiers (15,000+ 3D points)
+     * - High-visibility directional 3D lighting (key + fill + emerald rim)
+     * - Textured cylindrical bark trunk in warm ochre, chestnut & umber
+     * - 32 true 3D multi-character glossy red baubles with specular highlights
+     * - Seamless woven festive words across lit/midtone foliage
+     * =========================================================================
+     */
+
+    const canvas = document.getElementById('asciiCanvas');
+    const ctx = canvas.getContext('2d', { alpha: false });
+    const hintText = document.getElementById('hintText');
+
+    // Precise ASCII shading ramp from sparse to dense
+    const RAMP = '.,:;-~+*=%%#@';
+    const RAMP_LEN = RAMP.length;
+
+    // Festive words seamlessly woven horizontally across lit/midtone foliage
+    const FESTIVE_WORDS = [
+      'christmas', 'santa', 'merry', 'noel', 'pine',
+      'winter', 'joy', 'evergreen', 'snow', 'jingle'
+    ];
+    // Pre-build a long repeating character tape for fast horizontal lookup per row
+    const WORD_TAPE = FESTIVE_WORDS.join('   ') + '   ';
+    const WORD_TAPE_LEN = WORD_TAPE.length;
+
+    // High-resolution grid buffers
+    let COLS = 200;
+    let ROWS = 110;
+    let cellW = 5;
+    let cellH = 8.5;
+    let fontSize = 8;
+
+    let zBuf = new Float32Array(COLS * ROWS);
+    let charBuf = new Uint8Array(COLS * ROWS);
+    let rBuf = new Uint8Array(COLS * ROWS);
+    let gBuf = new Uint8Array(COLS * ROWS);
+    let bBuf = new Uint8Array(COLS * ROWS);
+    let typeBuf = new Uint8Array(COLS * ROWS); // 0=empty, 1=foliage, 2=trunk, 3=bauble
+
+    function resizeGrid() {
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const w = window.innerWidth;
+      const h = window.innerHeight;
+      canvas.width = Math.floor(w * dpr);
+      canvas.height = Math.floor(h * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+      // Crisp small monospace typography (7.5px - 8.5px)
+      if (w >= 1200) {
+        fontSize = 8.2;
+      } else if (w >= 768) {
+        fontSize = 7.8;
+      } else {
+        fontSize = 7.5;
+      }
+
+      cellW = fontSize * 0.60;
+      cellH = fontSize * 1.05;
+
+      COLS = Math.max(96, Math.min(260, Math.floor(w / cellW)));
+      ROWS = Math.max(68, Math.min(150, Math.floor(h / cellH)));
+      cellW = w / COLS;
+      cellH = h / ROWS;
+
+      const size = COLS * ROWS;
+      zBuf = new Float32Array(size);
+      charBuf = new Uint8Array(size);
+      rBuf = new Uint8Array(size);
+      gBuf = new Uint8Array(size);
+      bBuf = new Uint8Array(size);
+      typeBuf = new Uint8Array(size);
+    }
+
+    // --- 3D Geometry Storage (Typed Arrays for 60fps performance) ---
+    let foliageCount = 0;
+    let fX, fY, fZ, fNX, fNY, fNZ, fAO;
+
+    let trunkCount = 0;
+    let tX, tY, tZ, tNX, tNY, tNZ, tBark;
+
+    let baublePtCount = 0;
+    let bX, bY, bZ, bNX, bNY, bNZ;
+
+    // Proportions: Tall vertical (~1.95:1 height-to-width ratio)
+    const TREE_TOP_Y = -16.8;
+    const TREE_BOT_Y = 12.2;
+    const TREE_H = TREE_BOT_Y - TREE_TOP_Y; // 29.0 units tall
+    const MAX_RADIUS = 8.4;                 // ~16.8 units wide -> ~1.95:1 with trunk
+
+    function buildGeometry() {
+      // 1. VOLUMETRIC PINE FOLIAGE (12 overlapping, drooping, scalloped tiers -> ~15,500 points)
+      const fList = [];
+      const tiers = 12;
+
+      for (let tier = 0; tier < tiers; tier++) {
+        const frac0 = tier / tiers;
+        const frac1 = Math.min(1.0, (tier + 1.38) / tiers); // Lush overlapping boughs
+        const y0 = TREE_TOP_Y + frac0 * TREE_H * 0.92;
+        const y1 = TREE_TOP_Y + frac1 * TREE_H;
+        const lobes = 5 + Math.floor(tier * 0.75);
+        const tierPhase = tier * 1.91;
+
+        const layersY = 14;
+        for (let ly = 0; ly <= layersY; ly++) {
+          const u = ly / layersY; // 0 = top of bough, 1 = drooping lower skirt
+          const yBase = y0 + u * (y1 - y0);
+          const globalH = (yBase - TREE_TOP_Y) / TREE_H; // 0 at apex .. 1 at base
+
+          // Classic lush spruce silhouette: fuller through the middle and lower boughs
+          const coneEnvelope = 0.25 + Math.pow(globalH, 0.88) * MAX_RADIUS;
+          const boughFlare = 0.36 + 0.72 * Math.pow(u, 0.72);
+          const baseRadius = coneEnvelope * boughFlare;
+
+          // Dense sampling around the circumference
+          const ringSamples = Math.max(16, Math.floor(baseRadius * 17.5));
+
+          for (let s = 0; s < ringSamples; s++) {
+            const theta = (s / ringSamples) * Math.PI * 2 + ly * 0.17 + tierPhase;
+            // Scalloped organic pine branches
+            const lobeWave =
+              Math.sin(theta * lobes + tierPhase) * 0.15 +
+              Math.cos(theta * (lobes * 2 - 1) - tierPhase) * 0.06;
+
+            // Slight volumetric thickness (inner + outer needles)
+            const depthJitter = (Math.random() - 0.35) * 0.42;
+            const r = Math.max(0.1, baseRadius * (1 + lobeWave) + depthJitter);
+
+            // Natural downward droop toward branch tips
+            const droop = Math.pow(u, 1.75) * (0.52 + lobeWave * 0.95) + (Math.random() - 0.5) * 0.18;
+            const x = Math.cos(theta) * r;
+            const z = Math.sin(theta) * r;
+            const y = yBase + droop;
+
+            // 3D Surface Normal (outward + upward on upper bough surfaces)
+            const nx0 = Math.cos(theta) + Math.cos(theta * lobes + tierPhase) * 0.18;
+            const nz0 = Math.sin(theta) + Math.sin(theta * lobes + tierPhase) * 0.18;
+            const ny0 = -0.52 + u * 0.38;
+            const nLen = Math.hypot(nx0, ny0, nz0) || 1;
+
+            // Ambient occlusion: kept lifted so inner shadows stay rich forest green
+            const ao = Math.min(1.0, Math.max(0.45, 0.68 + lobeWave * 1.1 + (1 - u) * 0.24));
+
+            fList.push(x, y, z, nx0 / nLen, ny0 / nLen, nz0 / nLen, ao);
+          }
+        }
+      }
+
+      foliageCount = fList.length / 7;
+      fX = new Float32Array(foliageCount);
+      fY = new Float32Array(foliageCount);
+      fZ = new Float32Array(foliageCount);
+      fNX = new Float32Array(foliageCount);
+      fNY = new Float32Array(foliageCount);
+      fNZ = new Float32Array(foliageCount);
+      fAO = new Float32Array(foliageCount);
+
+      for (let i = 0; i < foliageCount; i++) {
+        const k = i * 7;
+        fX[i] = fList[k];
+        fY[i] = fList[k + 1];
+        fZ[i] = fList[k + 2];
+        fNX[i] = fList[k + 3];
+        fNY[i] = fList[k + 4];
+        fNZ[i] = fList[k + 5];
+        fAO[i] = fList[k + 6];
+      }
+
+      // 2. DETAILED CYLINDRICAL WOODEN TRUNK WITH VERTICAL BARK RIDGES
+      const tList = [];
+      const trunkTop = TREE_BOT_Y - 1.2;
+      const trunkBot = TREE_BOT_Y + 4.4;
+      for (let y = trunkTop; y <= trunkBot; y += 0.16) {
+        const frac = (y - trunkTop) / (trunkBot - trunkTop);
+        // Subtle root flare at the very base
+        const flare = frac > 0.72 ? Math.pow((frac - 0.72) / 0.28, 1.8) * 0.65 : 0;
+        const baseR = 1.48 + flare;
+        const segs = 44;
+
+        for (let s = 0; s < segs; s++) {
+          const th = (s / segs) * Math.PI * 2;
+          // Vertical bark ridges & grooves
+          const ridge = Math.sin(th * 11 + Math.sin(y * 0.7) * 0.6) * 0.5 +
+                        Math.cos(th * 23 - y * 0.4) * 0.25;
+          const r = baseR + ridge * 0.08;
+          const barkShade = 0.78 + 0.22 * ridge;
+
+          // Perturb normal slightly for tactile bark texture
+          const nx0 = Math.cos(th) + Math.cos(th * 11) * 0.12;
+          const nz0 = Math.sin(th) + Math.sin(th * 11) * 0.12;
+          const ny0 = 0.04;
+          const nLen = Math.hypot(nx0, ny0, nz0) || 1;
+
+          tList.push(
+            Math.cos(th) * r, y, Math.sin(th) * r,
+            nx0 / nLen, ny0 / nLen, nz0 / nLen,
+            barkShade
+          );
+        }
+      }
+
+      trunkCount = tList.length / 7;
+      tX = new Float32Array(trunkCount);
+      tY = new Float32Array(trunkCount);
+      tZ = new Float32Array(trunkCount);
+      tNX = new Float32Array(trunkCount);
+      tNY = new Float32Array(trunkCount);
+      tNZ = new Float32Array(trunkCount);
+      tBark = new Float32Array(trunkCount);
+
+      for (let i = 0; i < trunkCount; i++) {
+        const k = i * 7;
+        tX[i] = tList[k];
+        tY[i] = tList[k + 1];
+        tZ[i] = tList[k + 2];
+        tNX[i] = tList[k + 3];
+        tNY[i] = tList[k + 4];
+        tNZ[i] = tList[k + 5];
+        tBark[i] = tList[k + 6];
+      }
+
+      // 3. BRIGHT 3D-SHADED RED BAUBLES (32 spherical ornaments as true 3D point clusters)
+      const bList = [];
+      const baubleCount = 32;
+      const goldenAngle = 2.399963229728653;
+
+      for (let i = 0; i < baubleCount; i++) {
+        // Distribute evenly from upper tiers down to lower skirt
+        const hFrac = 0.11 + (i / (baubleCount - 1)) * 0.82;
+        const cy = TREE_TOP_Y + hFrac * TREE_H;
+        const coneR = 0.25 + Math.pow(hFrac, 0.88) * MAX_RADIUS;
+        const theta = i * goldenAngle + 0.35;
+
+        // Nestle cleanly on the outer pine boughs
+        const rPlace = coneR * 0.94 + 0.28;
+        const cx = Math.cos(theta) * rPlace;
+        const cz = Math.sin(theta) * rPlace;
+        const radius = 0.56 + (i % 3) * 0.06;
+
+        // Generate a dense 3D Fibonacci sphere for each bauble with exact local sphere normals
+        const spherePts = 64;
+        for (let p = 0; p < spherePts; p++) {
+          const phi = Math.acos(1 - (2 * (p + 0.5)) / spherePts);
+          const lam = Math.PI * (1 + Math.sqrt(5)) * p;
+          const snx = Math.sin(phi) * Math.cos(lam);
+          const sny = Math.cos(phi);
+          const snz = Math.sin(phi) * Math.sin(lam);
+
+          bList.push(
+            cx + snx * radius,
+            cy + sny * radius,
+            cz + snz * radius,
+            snx, sny, snz
+          );
+        }
+      }
+
+      baublePtCount = bList.length / 6;
+      bX = new Float32Array(baublePtCount);
+      bY = new Float32Array(baublePtCount);
+      bZ = new Float32Array(baublePtCount);
+      bNX = new Float32Array(baublePtCount);
+      bNY = new Float32Array(baublePtCount);
+      bNZ = new Float32Array(baublePtCount);
+
+      for (let i = 0; i < baublePtCount; i++) {
+        const k = i * 6;
+        bX[i] = bList[k];
+        bY[i] = bList[k + 1];
+        bZ[i] = bList[k + 2];
+        bNX[i] = bList[k + 3];
+        bNY[i] = bList[k + 4];
+        bNZ[i] = bList[k + 5];
+      }
+    }
+
+    // --- Animation & Interaction State ---
+    const state = {
+      angle: 0.4,
+      autoRotate: true,
+      isDragging: false,
+      lastX: 0,
+      velocity: 0
+    };
+
+    // Lighting Vectors:
+    // Warm key light from upper-left-front
+    const keyLen = Math.hypot(-0.72, -0.45, 0.53);
+    const lx = -0.72 / keyLen;
+    const ly = -0.45 / keyLen;
+    const lz = 0.53 / keyLen;
+
+    // Subtle cool-emerald rim light from right-back
+    const rimLen = Math.hypot(0.86, -0.18, -0.48);
+    const rxL = 0.86 / rimLen;
+    const ryL = -0.18 / rimLen;
+    const rzL = -0.48 / rimLen;
+
+    // Halfway vector for glossy specular highlight on red baubles (view = (0, 0, 1))
+    const hLen = Math.hypot(lx, ly, lz + 1);
+    const hx = lx / hLen;
+    const hy = ly / hLen;
+    const hz = (lz + 1) / hLen;
+
+    let lastTime = performance.now();
+
+    function render(now) {
+      const dt = Math.min(0.05, (now - lastTime) / 1000);
+      lastTime = now;
+
+      // Smooth Y-axis rotation & drag inertia
+      if (!state.isDragging) {
+        if (state.autoRotate) {
+          state.angle += dt * 0.44;
+        }
+        state.angle += state.velocity;
+        state.velocity *= 0.92;
+      }
+
+      const cosA = Math.cos(state.angle);
+      const sinA = Math.sin(state.angle);
+
+      // Clear Z-buffer and character buffer
+      zBuf.fill(-9999);
+      charBuf.fill(32); // space
+      typeBuf.fill(0);
+
+      // Camera & Perspective Projection
+      const cx = COLS * 0.5;
+      const cy = ROWS * 0.51;
+      const camDist = 36;
+      const fov = Math.min(COLS * 0.62, ROWS * 1.05);
+      const aspectX = cellH / cellW; // Correct for monospace aspect ratio
+      const scaleFactor = 0.88;
+
+      // 1. RENDER CYLINDRICAL WOODEN TRUNK
+      for (let i = 0; i < trunkCount; i++) {
+        const x = tX[i], y = tY[i], z = tZ[i];
+        const rx = x * cosA - z * sinA;
+        const rz = x * sinA + z * cosA;
+        const denom = camDist - rz;
+        if (denom <= 2) continue;
+
+        const sc = (fov / denom) * scaleFactor;
+        const col = Math.round(cx + rx * sc * aspectX);
+        const row = Math.round(cy + y * sc);
+        if (col < 0 || col >= COLS || row < 0 || row >= ROWS) continue;
+
+        const idx = row * COLS + col;
+        if (rz <= zBuf[idx]) continue;
+
+        const nx = tNX[i], ny = tNY[i], nz = tNZ[i];
+        const rnx = nx * cosA - nz * sinA;
+        const rnz = nx * sinA + nz * cosA;
+
+        const diff = Math.max(0, rnx * lx + ny * ly + rnz * lz);
+        const rim = Math.max(0, rnx * rxL + ny * ryL + rnz * rzL);
+        const lum = Math.min(1, Math.max(0.18, (0.28 + diff * 0.68 + rim * 0.14) * tBark[i]));
+
+        // Bright warm tan/ochre (#d99b66) -> cinnamon/chestnut (#a35d33) -> clearly visible umber (#5c331c)
+        let cr, cg, cb;
+        if (lum > 0.55) {
+          const k = (lum - 0.55) / 0.45;
+          cr = 163 + k * 54;  // 163 -> 217
+          cg = 93 + k * 62;   // 93 -> 155
+          cb = 51 + k * 51;   // 51 -> 102
+        } else {
+          const k = lum / 0.55;
+          cr = 92 + k * 71;   // 92 -> 163
+          cg = 51 + k * 42;   // 51 -> 93
+          cb = 28 + k * 23;   // 28 -> 51
+        }
+
+        const rampIdx = Math.min(RAMP_LEN - 1, Math.floor(lum * (RAMP_LEN - 1)));
+        zBuf[idx] = rz;
+        charBuf[idx] = RAMP.charCodeAt(rampIdx);
+        rBuf[idx] = Math.min(255, Math.floor(cr));
+        gBuf[idx] = Math.min(255, Math.floor(cg));
+        bBuf[idx] = Math.min(255, Math.floor(cb));
+        typeBuf[idx] = 2;
+      }
+
+      // 2. RENDER VOLUMETRIC PINE FOLIAGE (15,000+ points)
+      for (let i = 0; i < foliageCount; i++) {
+        const x = fX[i], y = fY[i], z = fZ[i];
+        const rx = x * cosA - z * sinA;
+        const rz = x * sinA + z * cosA;
+        const denom = camDist - rz;
+        if (denom <= 2) continue;
+
+        const sc = (fov / denom) * scaleFactor;
+        const col = Math.round(cx + rx * sc * aspectX);
+        const row = Math.round(cy + y * sc);
+        if (col < 0 || col >= COLS || row < 0 || row >= ROWS) continue;
+
+        const idx = row * COLS + col;
+        if (rz <= zBuf[idx]) continue;
+
+        const nx = fNX[i], ny = fNY[i], nz = fNZ[i];
+        const rnx = nx * cosA - nz * sinA;
+        const rnz = nx * sinA + nz * cosA;
+
+        // Lifted ambient + warm key light + subtle cool-emerald rim light
+        const diff = Math.max(0, rnx * lx + ny * ly + rnz * lz);
+        const rim = Math.max(0, rnx * rxL + ny * ryL + rnz * rzL);
+        let lum = (0.24 + diff * 0.74 + rim * 0.22) * fAO[i];
+        lum = Math.max(0.14, Math.min(1.0, lum));
+
+        // High-visibility foliage gradient:
+        // Deepest shadow: #115230 (17, 82, 48) -> #146b3a (20, 107, 58)
+        // Midtones: #16a34a (22, 163, 74) -> #22c55e (34, 197, 94) -> #4ade4a (74, 222, 74)
+        // Lit highlights: #a8f542 (168, 245, 66) -> #d8ff7a (216, 255, 122)
+        let cr, cg, cb;
+        if (lum > 0.72) {
+          const k = (lum - 0.72) / 0.28;
+          cr = 148 + k * 72;  // 148 -> 220
+          cg = 238 + k * 17;  // 238 -> 255
+          cb = 68 + k * 56;   // 68 -> 124
+        } else if (lum > 0.42) {
+          const k = (lum - 0.42) / 0.30;
+          cr = 26 + k * 122;  // 26 -> 148
+          cg = 165 + k * 73;  // 165 -> 238
+          cb = 76 - k * 8;    // 76 -> 68
+        } else {
+          const k = (lum - 0.14) / 0.28;
+          cr = 17 + k * 9;    // 17 -> 26
+          cg = 82 + k * 83;   // 82 -> 165
+          cb = 48 + k * 28;   // 48 -> 76
+        }
+
+        // Cool-emerald rim highlight on right edge
+        if (rim > 0.35) {
+          const rk = (rim - 0.35) * 0.45;
+          cr += rk * 20;
+          cg += rk * 65;
+          cb += rk * 55;
+        }
+
+        // Seamlessly weave festive words horizontally across lit/midtone foliage
+        let chCode;
+        if (lum > 0.44 && (row % 2 === 0)) {
+          const tapeIdx = (col + row * 11) % WORD_TAPE_LEN;
+          const wCode = WORD_TAPE.charCodeAt(tapeIdx);
+          if (wCode !== 32) {
+            // Uppercase on brightest highlights, lowercase on midtones
+            chCode = lum > 0.76 ? (wCode - 32) : wCode;
+          } else {
+            const rampIdx = Math.min(RAMP_LEN - 1, Math.floor(lum * (RAMP_LEN - 1)));
+            chCode = RAMP.charCodeAt(rampIdx);
+          }
+        } else {
+          const rampIdx = Math.min(RAMP_LEN - 1, Math.floor(lum * (RAMP_LEN - 1)));
+          chCode = RAMP.charCodeAt(rampIdx);
+        }
+
+        zBuf[idx] = rz;
+        charBuf[idx] = chCode;
+        rBuf[idx] = Math.min(255, Math.floor(cr));
+        gBuf[idx] = Math.min(255, Math.floor(cg));
+        bBuf[idx] = Math.min(255, Math.floor(cb));
+        typeBuf[idx] = 1;
+      }
+
+      // 3. RENDER BRIGHT 3D-SHADED RED BAUBLES (True 3D multi-character spheres)
+      for (let i = 0; i < baublePtCount; i++) {
+        const x = bX[i], y = bY[i], z = bZ[i];
+        const rx = x * cosA - z * sinA;
+        const rz = x * sinA + z * cosA;
+        const denom = camDist - rz;
+        if (denom <= 2) continue;
+
+        const sc = (fov / denom) * scaleFactor;
+        const col = Math.round(cx + rx * sc * aspectX);
+        const row = Math.round(cy + y * sc);
+        if (col < 0 || col >= COLS || row < 0 || row >= ROWS) continue;
+
+        const idx = row * COLS + col;
+        // Slight Z-bias so outer baubles sit cleanly in front of adjacent needles
+        const zVal = rz + 0.18;
+        if (zVal <= zBuf[idx]) continue;
+
+        const nx = bNX[i], ny = bNY[i], nz = bNZ[i];
+        const rnx = nx * cosA - nz * sinA;
+        const rnz = nx * sinA + nz * cosA;
+
+        // Diffuse + crisp glossy specular highlight
+        const diff = Math.max(0, rnx * lx + ny * ly + rnz * lz);
+        const specDot = Math.max(0, rnx * hx + ny * hy + rnz * hz);
+        const spec = Math.pow(specDot, 12);
+
+        // Vibrant bright red palette:
+        // Shadowed side: deep saturated ruby (#b80f24 -> 184, 15, 36)
+        // Lit body: luminous crimson/scarlet (#ff2a3c -> 255, 42, 60)
+        // Glossy specular: #ff9aa2 / #ffd6da / #ffffff
+        let cr = 184 + diff * 71 + spec * 180;
+        let cg = 15 + diff * 42 + spec * 235;
+        let cb = 36 + diff * 32 + spec * 225;
+
+        // Dense glossy characters for the baubles
+        let chCode;
+        if (spec > 0.55) chCode = 64;      // '@' (crisp specular peak)
+        else if (spec > 0.22) chCode = 42; // '*' (glossy ring)
+        else if (diff > 0.62) chCode = 35; // '#' (bright scarlet)
+        else if (diff > 0.35) chCode = 79; // 'O' (rich crimson)
+        else if (diff > 0.15) chCode = 48; // '0' (ruby)
+        else chCode = 111;                 // 'o' (deep ruby edge)
+
+        zBuf[idx] = zVal;
+        charBuf[idx] = chCode;
+        rBuf[idx] = Math.min(255, Math.floor(cr));
+        gBuf[idx] = Math.min(255, Math.floor(cg));
+        bBuf[idx] = Math.min(255, Math.floor(cb));
+        typeBuf[idx] = 3;
+
+        // Subtle warm-red glow/bloom onto immediately adjacent green foliage cells
+        if (diff > 0.4) {
+          const haloOffsets = [[-1, 0], [1, 0], [0, -1], [0, 1]];
+          for (let h = 0; h < 4; h++) {
+            const hc = col + haloOffsets[h][0];
+            const hr = row + haloOffsets[h][1];
+            if (hc >= 0 && hc < COLS && hr >= 0 && hr < ROWS) {
+              const hIdx = hr * COLS + hc;
+              if (typeBuf[hIdx] === 1 && Math.abs(zBuf[hIdx] - rz) < 1.8) {
+                rBuf[hIdx] = Math.min(255, rBuf[hIdx] + 38);
+                gBuf[hIdx] = Math.min(255, gBuf[hIdx] + 6);
+                bBuf[hIdx] = Math.min(255, bBuf[hIdx] + 10);
+              }
+            }
+          }
+        }
+      }
+
+      // 4. PAINT HIGH-RESOLUTION ASCII BUFFER TO CANVAS
+      ctx.fillStyle = '#050607';
+      ctx.fillRect(0, 0, window.innerWidth, window.innerHeight);
+
+      ctx.font = `600 ${fontSize}px 'JetBrains Mono', 'Fira Code', 'Consolas', monospace`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+
+      let lastColor = '';
+      for (let r = 0; r < ROWS; r++) {
+        const py = (r + 0.5) * cellH;
+        const rowOff = r * COLS;
+        for (let c = 0; c < COLS; c++) {
+          const idx = rowOff + c;
+          const code = charBuf[idx];
+          if (code === 32) continue;
+
+          const colStr = `rgb(${rBuf[idx]},${gBuf[idx]},${bBuf[idx]})`;
+          if (colStr !== lastColor) {
+            ctx.fillStyle = colStr;
+            lastColor = colStr;
+          }
+          ctx.fillText(String.fromCharCode(code), (c + 0.5) * cellW, py);
+        }
+      }
+
+      requestAnimationFrame(render);
+    }
+
+    // --- Interactive Drag-to-Rotate & Spacebar Pause ---
+    canvas.addEventListener('pointerdown', (e) => {
+      state.isDragging = true;
+      state.lastX = e.clientX;
+      state.velocity = 0;
+      canvas.setPointerCapture(e.pointerId);
+    });
+
+    canvas.addEventListener('pointermove', (e) => {
+      if (!state.isDragging) return;
+      const dx = e.clientX - state.lastX;
+      state.lastX = e.clientX;
+      state.angle += dx * 0.0085;
+      state.velocity = dx * 0.004;
+    });
+
+    canvas.addEventListener('pointerup', () => { state.isDragging = false; });
+    canvas.addEventListener('pointercancel', () => { state.isDragging = false; });
+
+    window.addEventListener('keydown', (e) => {
+      if (e.code === 'Space') {
+        e.preventDefault();
+        state.autoRotate = !state.autoRotate;
+        hintText.textContent = state.autoRotate
+          ? 'Drag to rotate • Space to pause'
+          : 'Paused • Drag to rotate • Space to resume';
+      }
+    });
+
+    window.addEventListener('resize', resizeGrid);
+
+    window.onload = () => {
+      resizeGrid();
+      buildGeometry();
+      requestAnimationFrame(render);
+    };
+  </script>
+</body>
+</html>
