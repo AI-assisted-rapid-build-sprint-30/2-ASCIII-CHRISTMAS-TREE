@@ -138,6 +138,15 @@ export function MusicPlayerBar() {
         </div>
 
         <div className="music-header-actions">
+          {snap.needsGestureToUnmute && trackCount > 0 && (
+            <button
+              type="button"
+              className="music-unmute-hint"
+              onClick={() => christmasAudio.togglePlay()}
+            >
+              Tap for music
+            </button>
+          )}
           {collapsed && trackCount > 0 && (
             <button
               type="button"
@@ -199,7 +208,7 @@ export function MusicPlayerBar() {
 
               <button
                 type="button"
-                className={`music-play-btn ${!snap.isPlaying ? 'needs-unlock' : ''}`}
+                className={`music-play-btn ${!snap.isPlaying || snap.needsGestureToUnmute ? 'needs-unlock' : ''}`}
                 aria-label={snap.isPlaying ? 'Pause music' : 'Play music'}
                 disabled={trackCount === 0}
                 onClick={() => christmasAudio.togglePlay()}

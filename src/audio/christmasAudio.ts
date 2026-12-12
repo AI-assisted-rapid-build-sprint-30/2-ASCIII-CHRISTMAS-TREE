@@ -22,6 +22,7 @@ export interface AudioUiSnapshot {
   trackIndex: number;
   track: AudioTrack | null;
   isPlaying: boolean;
+  needsGestureToUnmute: boolean;
   currentTimeSec: number;
   durationSec: number;
   musicMuted: boolean;
@@ -75,6 +76,8 @@ class ChristmasAudioEngine {
   private tracks: AudioTrack[] = DISCOVERED_TRACKS;
   private trackIndex = 0;
   private wantsPlayback = true;
+  private needsGestureToUnmute = false;
+  private introSeekedForTrack = false;
   private musicMuted = false;
   private musicVolume = 0.1;
 
@@ -114,10 +117,39 @@ class ChristmasAudioEngine {
   }
 
   private clampAudioToIntroStart() {
-    if (!this.audioEl) return;
+    if (!this.audioEl || this.audioEl.readyState < 1) return;
     const startSec = this.getTrackStartSec();
-    if (startSec > 0 && this.audioEl.currentTime < startSec) {
+    if (startSec > 0 && !this.introSeekedForTrack && this.audioEl.currentTime < startSec) {
       this.audioEl.currentTime = startSec;
+      this.introSeekedForTrack = true;
+    }
+  }
+
+  private tryAutoStart() {
+    if (!this.audioEl || !this.wantsPlayback || this.tracks.length === 0) return;
+    this.clampAudioToIntroStart();
+
+    // First attempt immediate unmuted autoplay
+    this.audioEl.muted = this.musicMuted;
+    const p = this.audioEl.play();
+    if (p && typeof p.then === 'function') {
+      void p
+        .then(() => {
+          this.needsGestureToUnmute = false;
+          this.emit();
+        })
+        .catch(() => {
+          if (!this.wantsPlayback || !this.audioEl) return;
+          // Fallback: start streaming silently so timeline & beat dot start immediately,
+          // and unmute cleanly on the very first click/tap/keypress anywhere on the page.
+          this.needsGestureToUnmute = true;
+          this.audioEl.muted = true;
+          void this.audioEl
+            .play()
+            .then(() => this.emit())
+            .catch(() => this.emit());
+          this.emit();
+        });
     }
   }
 
@@ -134,15 +166,22 @@ class ChristmasAudioEngine {
     audio.addEventListener('loadedmetadata', () => {
       this.clampAudioToIntroStart();
       if (this.wantsPlayback && audio.paused) {
-        void audio.play().catch(() => {});
+        this.tryAutoStart();
       }
       this.emit();
+    });
+    audio.addEventListener('canplay', () => {
+      this.clampAudioToIntroStart();
+      if (this.wantsPlayback && audio.paused) {
+        this.tryAutoStart();
+      }
     });
     audio.addEventListener('play', () => this.emit());
     audio.addEventListener('pause', () => this.emit());
     audio.addEventListener('ended', () => {
       if (this.tracks.length <= 1) {
-        audio.currentTime = this.getTrackStartSec();
+        this.introSeekedForTrack = false;
+        this.clampAudioToIntroStart();
         void audio.play().catch(() => {});
       } else {
         this.nextTrack();
@@ -212,85 +251,100 @@ class ChristmasAudioEngine {
     return this.ctx;
   }
 
+  private unlockFromGesture = () => {
+    this.initAudioElement();
+    const audio = this.audioEl;
+    if (!audio || this.tracks.length === 0) return;
+
+    // IMPORTANT: Unmute and call play() SYNCHRONOUSLY inside the user gesture handler
+    // so Chrome/Safari keep the transient user activation token!
+    if (this.wantsPlayback || this.needsGestureToUnmute) {
+      this.wantsPlayback = true;
+      this.needsGestureToUnmute = false;
+      audio.muted = this.musicMuted;
+      if (!this.mediaSrc) {
+        audio.volume = this.musicMuted ? 0 : this.musicVolume;
+      }
+      this.clampAudioToIntroStart();
+      if (audio.paused) {
+        void audio.play().catch(() => {});
+      }
+    }
+
+    const ctx = this.ensureWebAudioGraph();
+    if (ctx && ctx.state === 'suspended') {
+      void ctx.resume().then(() => {
+        this.ensureWebAudioGraph();
+        this.emit();
+      });
+    } else if (ctx && ctx.state === 'running') {
+      this.ensureWebAudioGraph();
+    }
+    this.emit();
+  };
+
   installUnlockHook() {
     if (this.unlockInstalled || typeof window === 'undefined') return;
     this.unlockInstalled = true;
 
     this.initAudioElement();
-    // Try immediate autoplay right when website loads
-    if (this.wantsPlayback && this.audioEl && this.tracks.length > 0) {
-      this.clampAudioToIntroStart();
-      void this.audioEl
-        .play()
-        .then(() => {
-          this.emit();
-        })
-        .catch(() => {
-          // Browser blocked unmuted autoplay until first gesture; unlock handler catches it
-        });
-    }
+    this.tryAutoStart();
 
-    const unlock = () => {
-      const ctx = this.ensureWebAudioGraph();
-      const resumeAndPlay = () => {
-        if (ctx && ctx.state === 'running') {
-          this.ensureWebAudioGraph();
-        }
-        if (
-          this.wantsPlayback &&
-          this.audioEl &&
-          this.audioEl.paused &&
-          this.tracks.length > 0
-        ) {
-          this.clampAudioToIntroStart();
-          void this.audioEl.play().catch(() => {});
-        }
-        this.emit();
-      };
-
-      if (ctx && ctx.state === 'suspended') {
-        void ctx.resume().then(resumeAndPlay);
-      } else {
-        resumeAndPlay();
+    const onGesture = () => {
+      this.unlockFromGesture();
+      if (
+        this.audioEl &&
+        !this.audioEl.paused &&
+        !this.needsGestureToUnmute &&
+        this.ctx &&
+        this.ctx.state === 'running'
+      ) {
+        window.removeEventListener('click', onGesture, true);
+        window.removeEventListener('pointerup', onGesture, true);
+        window.removeEventListener('touchend', onGesture, true);
+        window.removeEventListener('keydown', onGesture, true);
       }
     };
 
-    window.addEventListener('pointerdown', unlock, { passive: true });
-    window.addEventListener('touchstart', unlock, { passive: true });
-    window.addEventListener('keydown', unlock, { passive: true });
+    // Capture phase ensures unlock runs even if child handlers call stopPropagation()
+    window.addEventListener('click', onGesture, { capture: true, passive: true });
+    window.addEventListener('pointerup', onGesture, { capture: true, passive: true });
+    window.addEventListener('touchend', onGesture, { capture: true, passive: true });
+    window.addEventListener('keydown', onGesture, { capture: true, passive: true });
   }
 
   togglePlay() {
-    const ctx = this.ensureWebAudioGraph();
+    this.ensureWebAudioGraph();
     if (!this.audioEl || this.tracks.length === 0) return;
 
-    if (ctx && ctx.state === 'suspended') {
-      void ctx.resume();
+    if (this.needsGestureToUnmute || this.audioEl.paused) {
+      this.wantsPlayback = true;
+      this.unlockFromGesture();
+      return;
     }
 
-    if (this.audioEl.paused) {
-      this.wantsPlayback = true;
-      this.clampAudioToIntroStart();
-      void this.audioEl.play().catch(() => {});
-    } else {
-      this.wantsPlayback = false;
-      this.audioEl.pause();
-    }
+    this.wantsPlayback = false;
+    this.audioEl.pause();
     this.emit();
   }
 
   selectTrack(index: number) {
     if (index < 0 || index >= this.tracks.length) return;
-    const ctx = this.ensureWebAudioGraph();
-    if (ctx && ctx.state === 'suspended') {
-      void ctx.resume();
-    }
     this.trackIndex = index;
+    this.introSeekedForTrack = false;
+    this.wantsPlayback = true;
+    this.needsGestureToUnmute = false;
     if (this.audioEl) {
       this.audioEl.src = this.tracks[this.trackIndex].url;
-      this.audioEl.currentTime = this.getTrackStartSec();
-      this.wantsPlayback = true;
+      this.audioEl.muted = this.musicMuted;
       void this.audioEl.play().catch(() => {});
+    }
+    const ctx = this.ensureWebAudioGraph();
+    if (ctx && ctx.state === 'suspended') {
+      void ctx.resume().then(() => {
+        this.ensureWebAudioGraph();
+        this.emit();
+      });
     }
     this.emit();
   }
@@ -335,9 +389,13 @@ class ChristmasAudioEngine {
     if (this.musicVolume > 0 && this.musicMuted) {
       this.musicMuted = false;
     }
+    this.needsGestureToUnmute = false;
     const targetVol = this.musicMuted ? 0 : this.musicVolume;
-    if (this.audioEl && !this.mediaSrc) {
-      this.audioEl.volume = targetVol;
+    if (this.audioEl) {
+      this.audioEl.muted = this.musicMuted;
+      if (!this.mediaSrc) {
+        this.audioEl.volume = targetVol;
+      }
     }
     this.ensureWebAudioGraph();
     if (this.musicGain && this.ctx) {
@@ -348,9 +406,13 @@ class ChristmasAudioEngine {
 
   toggleMusicMute() {
     this.musicMuted = !this.musicMuted;
+    this.needsGestureToUnmute = false;
     const targetVol = this.musicMuted ? 0 : this.musicVolume;
-    if (this.audioEl && !this.mediaSrc) {
-      this.audioEl.volume = targetVol;
+    if (this.audioEl) {
+      this.audioEl.muted = this.musicMuted;
+      if (!this.mediaSrc) {
+        this.audioEl.volume = targetVol;
+      }
     }
     this.ensureWebAudioGraph();
     if (this.musicGain && this.ctx) {
@@ -365,7 +427,7 @@ class ChristmasAudioEngine {
   }
 
   isPlaying(): boolean {
-    return !!(this.audioEl && !this.audioEl.paused);
+    return !!(this.audioEl && !this.audioEl.paused && !this.needsGestureToUnmute);
   }
 
   /**
@@ -471,7 +533,8 @@ class ChristmasAudioEngine {
       tracks: this.tracks,
       trackIndex: this.trackIndex,
       track,
-      isPlaying: !!(this.audioEl && !this.audioEl.paused),
+      isPlaying: !!(this.audioEl && !this.audioEl.paused && !this.needsGestureToUnmute),
+      needsGestureToUnmute: this.needsGestureToUnmute,
       currentTimeSec: cur,
       durationSec: dur,
       musicMuted: this.musicMuted,

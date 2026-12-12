@@ -972,6 +972,31 @@ body,
   transition: border-color 0.16s ease, color 0.16s ease, background-color 0.16s ease;
 }
 
+.music-unmute-hint {
+  appearance: none;
+  background: rgba(251, 191, 36, 0.16);
+  border: 1px solid rgba(251, 191, 36, 0.55);
+  color: #fde68a;
+  border-radius: 999px;
+  padding: 2px 8px;
+  font-size: 0.62rem;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  font-family: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+  animation: musicHintPulse 1.8s ease-in-out infinite;
+}
+
+@keyframes musicHintPulse {
+  0%, 100% {
+    box-shadow: 0 0 0 rgba(251, 191, 36, 0.15);
+  }
+  50% {
+    box-shadow: 0 0 10px rgba(251, 191, 36, 0.45);
+  }
+}
+
 .music-icon-btn.is-active {
   border-color: rgba(110, 231, 183, 0.45);
   color: var(--accent-emerald);
