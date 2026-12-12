@@ -78,7 +78,10 @@ export function EffectControls({
             type="button"
             className="action-btn action-btn--primary"
             tabIndex={isOpen ? 0 : -1}
-            onClick={startSequence}
+            onClick={() => {
+              startSequence();
+              onClose();
+            }}
           >
             Replay Show
           </button>
