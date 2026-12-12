@@ -142,12 +142,10 @@ export function MusicPlayerBar() {
             <button
               type="button"
               className="music-icon-btn is-active"
-              aria-label={
-                snap.isPlaying && snap.unlocked ? 'Pause music' : 'Play music'
-              }
+              aria-label={snap.isPlaying ? 'Pause music' : 'Play music'}
               onClick={() => christmasAudio.togglePlay()}
             >
-              {snap.isPlaying && snap.unlocked ? '⏸' : '▶'}
+              {snap.isPlaying ? '⏸' : '▶'}
             </button>
           )}
           <button
@@ -201,16 +199,12 @@ export function MusicPlayerBar() {
 
               <button
                 type="button"
-                className={`music-play-btn ${!snap.unlocked ? 'needs-unlock' : ''}`}
-                aria-label={
-                  snap.isPlaying && snap.unlocked
-                    ? 'Pause music'
-                    : 'Play music'
-                }
+                className={`music-play-btn ${!snap.isPlaying ? 'needs-unlock' : ''}`}
+                aria-label={snap.isPlaying ? 'Pause music' : 'Play music'}
                 disabled={trackCount === 0}
                 onClick={() => christmasAudio.togglePlay()}
               >
-                {snap.isPlaying && snap.unlocked ? '⏸' : '▶'}
+                {snap.isPlaying ? '⏸' : '▶'}
               </button>
 
               <button

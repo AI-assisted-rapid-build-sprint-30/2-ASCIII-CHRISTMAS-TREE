@@ -126,12 +126,16 @@ class ChristmasAudioEngine {
 
     const audio = new Audio();
     audio.crossOrigin = 'anonymous';
-    audio.preload = 'metadata';
+    audio.preload = 'auto';
+    audio.volume = this.musicMuted ? 0 : this.musicVolume;
     audio.src = this.tracks[this.trackIndex].url;
 
     audio.addEventListener('timeupdate', () => this.emit());
     audio.addEventListener('loadedmetadata', () => {
       this.clampAudioToIntroStart();
+      if (this.wantsPlayback && audio.paused) {
+        void audio.play().catch(() => {});
+      }
       this.emit();
     });
     audio.addEventListener('play', () => this.emit());
@@ -170,22 +174,31 @@ class ChristmasAudioEngine {
 
       musicGain.connect(ctx.destination);
 
-      if (this.audioEl) {
-        try {
-          const mediaSrc = ctx.createMediaElementSource(this.audioEl);
-          // Tap analyser before musicGain so lights sync cleanly at any volume
-          mediaSrc.connect(analyser);
-          mediaSrc.connect(musicGain);
-          this.mediaSrc = mediaSrc;
-        } catch {
-          // Ignore if already attached
-        }
-      }
-
       this.ctx = ctx;
       this.musicGain = musicGain;
       this.analyser = analyser;
       this.analyserBins = new Uint8Array(analyser.frequencyBinCount);
+    }
+
+    // Only route MediaElementAudioSourceNode once AudioContext is running,
+    // so a suspended AudioContext never mutes native <audio> autoplay on page load.
+    if (
+      this.ctx.state === 'running' &&
+      this.audioEl &&
+      !this.mediaSrc &&
+      this.analyser &&
+      this.musicGain
+    ) {
+      try {
+        const mediaSrc = this.ctx.createMediaElementSource(this.audioEl);
+        this.audioEl.volume = 1;
+        this.musicGain.gain.value = this.musicMuted ? 0 : this.musicVolume;
+        mediaSrc.connect(this.analyser);
+        mediaSrc.connect(this.musicGain);
+        this.mediaSrc = mediaSrc;
+      } catch {
+        // Ignore if already attached
+      }
     }
 
     if (this.uiPollId === null) {
@@ -203,11 +216,26 @@ class ChristmasAudioEngine {
     if (this.unlockInstalled || typeof window === 'undefined') return;
     this.unlockInstalled = true;
 
+    this.initAudioElement();
+    // Try immediate autoplay right when website loads
+    if (this.wantsPlayback && this.audioEl && this.tracks.length > 0) {
+      this.clampAudioToIntroStart();
+      void this.audioEl
+        .play()
+        .then(() => {
+          this.emit();
+        })
+        .catch(() => {
+          // Browser blocked unmuted autoplay until first gesture; unlock handler catches it
+        });
+    }
+
     const unlock = () => {
       const ctx = this.ensureWebAudioGraph();
-      if (!ctx) return;
-
       const resumeAndPlay = () => {
+        if (ctx && ctx.state === 'running') {
+          this.ensureWebAudioGraph();
+        }
         if (
           this.wantsPlayback &&
           this.audioEl &&
@@ -220,7 +248,7 @@ class ChristmasAudioEngine {
         this.emit();
       };
 
-      if (ctx.state === 'suspended') {
+      if (ctx && ctx.state === 'suspended') {
         void ctx.resume().then(resumeAndPlay);
       } else {
         resumeAndPlay();
@@ -228,6 +256,7 @@ class ChristmasAudioEngine {
     };
 
     window.addEventListener('pointerdown', unlock, { passive: true });
+    window.addEventListener('touchstart', unlock, { passive: true });
     window.addEventListener('keydown', unlock, { passive: true });
   }
 
@@ -306,58 +335,67 @@ class ChristmasAudioEngine {
     if (this.musicVolume > 0 && this.musicMuted) {
       this.musicMuted = false;
     }
+    const targetVol = this.musicMuted ? 0 : this.musicVolume;
+    if (this.audioEl && !this.mediaSrc) {
+      this.audioEl.volume = targetVol;
+    }
     this.ensureWebAudioGraph();
     if (this.musicGain && this.ctx) {
-      this.musicGain.gain.setTargetAtTime(
-        this.musicMuted ? 0 : this.musicVolume,
-        this.ctx.currentTime,
-        0.025
-      );
+      this.musicGain.gain.setTargetAtTime(targetVol, this.ctx.currentTime, 0.025);
     }
     this.emit();
   }
 
   toggleMusicMute() {
     this.musicMuted = !this.musicMuted;
+    const targetVol = this.musicMuted ? 0 : this.musicVolume;
+    if (this.audioEl && !this.mediaSrc) {
+      this.audioEl.volume = targetVol;
+    }
     this.ensureWebAudioGraph();
     if (this.musicGain && this.ctx) {
-      this.musicGain.gain.setTargetAtTime(
-        this.musicMuted ? 0 : this.musicVolume,
-        this.ctx.currentTime,
-        0.025
-      );
+      this.musicGain.gain.setTargetAtTime(targetVol, this.ctx.currentTime, 0.025);
     }
     if (!this.musicMuted && this.audioEl && this.audioEl.paused) {
       this.wantsPlayback = true;
+      this.clampAudioToIntroStart();
       void this.audioEl.play().catch(() => {});
     }
     this.emit();
   }
 
   isPlaying(): boolean {
-    return !!(
-      this.audioEl &&
-      !this.audioEl.paused &&
-      this.ctx &&
-      this.ctx.state === 'running'
-    );
+    return !!(this.audioEl && !this.audioEl.paused);
   }
 
   /**
    * Computes high-contrast bass & treble onset pulses at any playback timestamp.
    */
   getBeatMetrics(): BeatMetrics {
-    if (
-      !this.isPlaying() ||
-      this.musicMuted ||
-      this.musicVolume <= 0.01 ||
-      !this.analyser ||
-      this.analyserBins.length === 0
-    ) {
+    if (!this.isPlaying() || this.musicMuted || this.musicVolume <= 0.01) {
       this.beatLevel = 0;
       this.bassPulse = 0;
       this.treblePulse = 0;
       return EMPTY_BEAT;
+    }
+
+    if (
+      !this.mediaSrc ||
+      !this.analyser ||
+      this.analyserBins.length === 0 ||
+      !this.ctx ||
+      this.ctx.state !== 'running'
+    ) {
+      // Smooth tempo-synced shimmer while native <audio> plays pre-gesture
+      const t = this.audioEl ? this.audioEl.currentTime : 0;
+      const pulse = Math.pow(Math.max(0, Math.sin(t * Math.PI * 2.5)), 2);
+      this.beatLevel = pulse * 0.72;
+      return {
+        beat: this.beatLevel,
+        bass: pulse * 0.68,
+        treble: pulse * 0.55,
+        active: true,
+      };
     }
 
     const now = performance.now();
@@ -439,7 +477,7 @@ class ChristmasAudioEngine {
       musicMuted: this.musicMuted,
       musicVolume: this.musicVolume,
       beatLevel: this.beatLevel,
-      unlocked: !!(this.ctx && this.ctx.state === 'running' && this.mediaSrc),
+      unlocked: !!(this.audioEl && (!this.audioEl.paused || (this.ctx && this.ctx.state === 'running'))),
     };
   }
 }
