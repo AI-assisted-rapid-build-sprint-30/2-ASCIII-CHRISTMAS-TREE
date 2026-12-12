@@ -1074,7 +1074,7 @@ export function SantaFlightOverlay({
             }}
           >
             <span>{greetingText}</span>
-            <span className="santa-scroll-rolled-hint">Open Gift</span>
+            <span className="santa-scroll-rolled-hint">Open Msg</span>
           </button>
         )}
         <div className="santa-scroll-paper">

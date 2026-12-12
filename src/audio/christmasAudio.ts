@@ -106,6 +106,21 @@ class ChristmasAudioEngine {
     this.listeners.forEach((cb) => cb());
   }
 
+  private getTrackStartSec(track = this.tracks[this.trackIndex]): number {
+    if (!track) return 0;
+    return track.title.toLowerCase().includes('all i want for christmas')
+      ? 3.0
+      : 0;
+  }
+
+  private clampAudioToIntroStart() {
+    if (!this.audioEl) return;
+    const startSec = this.getTrackStartSec();
+    if (startSec > 0 && this.audioEl.currentTime < startSec) {
+      this.audioEl.currentTime = startSec;
+    }
+  }
+
   private initAudioElement() {
     if (this.audioEl || this.tracks.length === 0) return;
 
@@ -115,12 +130,15 @@ class ChristmasAudioEngine {
     audio.src = this.tracks[this.trackIndex].url;
 
     audio.addEventListener('timeupdate', () => this.emit());
-    audio.addEventListener('loadedmetadata', () => this.emit());
+    audio.addEventListener('loadedmetadata', () => {
+      this.clampAudioToIntroStart();
+      this.emit();
+    });
     audio.addEventListener('play', () => this.emit());
     audio.addEventListener('pause', () => this.emit());
     audio.addEventListener('ended', () => {
       if (this.tracks.length <= 1) {
-        audio.currentTime = 0;
+        audio.currentTime = this.getTrackStartSec();
         void audio.play().catch(() => {});
       } else {
         this.nextTrack();
@@ -196,6 +214,7 @@ class ChristmasAudioEngine {
           this.audioEl.paused &&
           this.tracks.length > 0
         ) {
+          this.clampAudioToIntroStart();
           void this.audioEl.play().catch(() => {});
         }
         this.emit();
@@ -222,6 +241,7 @@ class ChristmasAudioEngine {
 
     if (this.audioEl.paused) {
       this.wantsPlayback = true;
+      this.clampAudioToIntroStart();
       void this.audioEl.play().catch(() => {});
     } else {
       this.wantsPlayback = false;
@@ -239,7 +259,7 @@ class ChristmasAudioEngine {
     this.trackIndex = index;
     if (this.audioEl) {
       this.audioEl.src = this.tracks[this.trackIndex].url;
-      this.audioEl.currentTime = 0;
+      this.audioEl.currentTime = this.getTrackStartSec();
       this.wantsPlayback = true;
       void this.audioEl.play().catch(() => {});
     }
@@ -249,7 +269,7 @@ class ChristmasAudioEngine {
   nextTrack() {
     if (this.tracks.length === 0) return;
     if (this.tracks.length === 1 && this.audioEl) {
-      this.audioEl.currentTime = 0;
+      this.audioEl.currentTime = this.getTrackStartSec();
       this.wantsPlayback = true;
       void this.audioEl.play().catch(() => {});
       this.emit();
@@ -260,7 +280,8 @@ class ChristmasAudioEngine {
 
   prevTrack() {
     if (this.tracks.length === 0 || !this.audioEl) return;
-    if (this.audioEl.currentTime > 3 || this.tracks.length === 1) {
+    const startSec = this.getTrackStartSec();
+    if (this.audioEl.currentTime - startSec > 3 || this.tracks.length === 1) {
       this.seekTo(0);
       return;
     }
@@ -273,7 +294,10 @@ class ChristmasAudioEngine {
     if (!this.audioEl) return;
     const dur = Number.isFinite(this.audioEl.duration) ? this.audioEl.duration : 0;
     if (dur <= 0) return;
-    this.audioEl.currentTime = Math.max(0, Math.min(dur - 0.05, timeSec));
+    const startSec = this.getTrackStartSec();
+    const usableDur = Math.max(0, dur - startSec);
+    const target = startSec + Math.max(0, Math.min(usableDur - 0.05, timeSec));
+    this.audioEl.currentTime = Math.min(dur - 0.05, target);
     this.emit();
   }
 
@@ -396,11 +420,14 @@ class ChristmasAudioEngine {
 
   getSnapshot(): AudioUiSnapshot {
     const track = this.tracks[this.trackIndex] ?? null;
-    const dur =
+    const startSec = this.getTrackStartSec(track ?? undefined);
+    const rawDur =
       this.audioEl && Number.isFinite(this.audioEl.duration)
         ? this.audioEl.duration
         : 0;
-    const cur = this.audioEl ? this.audioEl.currentTime : 0;
+    const rawCur = this.audioEl ? this.audioEl.currentTime : 0;
+    const dur = Math.max(0, rawDur - startSec);
+    const cur = Math.max(0, rawCur - startSec);
 
     return {
       tracks: this.tracks,
